@@ -7,6 +7,7 @@ interface DocumentsContextValue {
   loading: boolean;
   addDocument: (name: string, text: string, pageCount: number) => Promise<Document>;
   updateDocument: (id: string, text: string) => Promise<void>;
+  renameDocument: (id: string, name: string) => Promise<void>;
   deleteDocument: (id: string) => Promise<void>;
   getDocument: (id: string) => Document | undefined;
 }
@@ -64,6 +65,19 @@ export function DocumentsProvider({ children }: { children: React.ReactNode }) {
     [documents],
   );
 
+  const renameDocument = useCallback(
+    async (id: string, name: string): Promise<void> => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      const updated = documents.map((d) =>
+        d.id === id ? { ...d, name: trimmed, updatedAt: new Date().toISOString() } : d,
+      );
+      setDocuments(updated);
+      await persist(updated);
+    },
+    [documents],
+  );
+
   const deleteDocument = useCallback(
     async (id: string): Promise<void> => {
       const updated = documents.filter((d) => d.id !== id);
@@ -80,7 +94,7 @@ export function DocumentsProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <DocumentsContext.Provider
-      value={{ documents, loading, addDocument, updateDocument, deleteDocument, getDocument }}
+      value={{ documents, loading, addDocument, updateDocument, renameDocument, deleteDocument, getDocument }}
     >
       {children}
     </DocumentsContext.Provider>

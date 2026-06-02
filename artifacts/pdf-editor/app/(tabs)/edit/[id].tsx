@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -21,12 +21,16 @@ export default function EditScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { getDocument, updateDocument, deleteDocument } = useDocuments();
+  const { getDocument, updateDocument, renameDocument, deleteDocument } = useDocuments();
 
   const document = getDocument(id ?? "");
   const [text, setText] = useState(document?.text ?? "");
   const [hasChanges, setHasChanges] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const [renamingTitle, setRenamingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(document?.name ?? "");
+  const titleInputRef = useRef<TextInput>(null);
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
 
@@ -44,6 +48,21 @@ export default function EditScreen() {
       setHasChanges(false);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const startRename = () => {
+    setTitleDraft(document?.name ?? "");
+    setRenamingTitle(true);
+    setTimeout(() => titleInputRef.current?.focus(), 80);
+  };
+
+  const commitRename = async () => {
+    setRenamingTitle(false);
+    const trimmed = titleDraft.trim();
+    if (trimmed && trimmed !== document?.name && id) {
+      await renameDocument(id, trimmed);
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
   };
 
@@ -117,9 +136,26 @@ export default function EditScreen() {
         </TouchableOpacity>
 
         <View style={styles.headerMid}>
-          <Text style={[styles.docTitle, { color: colors.foreground }]} numberOfLines={1}>
-            {document.name}
-          </Text>
+          {renamingTitle ? (
+            <TextInput
+              ref={titleInputRef}
+              style={[styles.titleInput, { color: colors.foreground, borderBottomColor: colors.primary }]}
+              value={titleDraft}
+              onChangeText={setTitleDraft}
+              onBlur={commitRename}
+              onSubmitEditing={commitRename}
+              returnKeyType="done"
+              selectTextOnFocus
+              autoCapitalize="words"
+            />
+          ) : (
+            <TouchableOpacity onPress={startRename} style={styles.titleRow} activeOpacity={0.7}>
+              <Text style={[styles.docTitle, { color: colors.foreground }]} numberOfLines={1}>
+                {document.name}
+              </Text>
+              <Feather name="edit-2" size={12} color={colors.mutedForeground} style={styles.editIcon} />
+            </TouchableOpacity>
+          )}
           <Text style={[styles.docMeta, { color: colors.mutedForeground }]}>
             {wordCount.toLocaleString()} words · {document.pageCount}{" "}
             {document.pageCount === 1 ? "page" : "pages"}
@@ -186,10 +222,30 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 2,
   },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    maxWidth: "100%",
+  },
   docTitle: {
     fontSize: 16,
     fontFamily: "Inter_600SemiBold",
     letterSpacing: -0.3,
+    flexShrink: 1,
+  },
+  editIcon: {
+    flexShrink: 0,
+  },
+  titleInput: {
+    fontSize: 16,
+    fontFamily: "Inter_600SemiBold",
+    letterSpacing: -0.3,
+    borderBottomWidth: 1.5,
+    paddingBottom: 2,
+    minWidth: 80,
+    maxWidth: 200,
+    textAlign: "center",
   },
   docMeta: {
     fontSize: 11,

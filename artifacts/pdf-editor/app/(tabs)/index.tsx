@@ -43,11 +43,18 @@ export default function HomeScreen() {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
       const formData = new FormData();
-      formData.append("file", {
-        uri: asset.uri,
-        name: asset.name,
-        type: "application/pdf",
-      } as never);
+      if (Platform.OS === "web") {
+        // On web, asset.uri is a blob: URL — fetch the blob and wrap in a File
+        const blob = await fetch(asset.uri).then((r) => r.blob());
+        const file = new File([blob], asset.name, { type: "application/pdf" });
+        formData.append("file", file);
+      } else {
+        formData.append("file", {
+          uri: asset.uri,
+          name: asset.name,
+          type: "application/pdf",
+        } as never);
+      }
 
       const domain = process.env.EXPO_PUBLIC_DOMAIN;
       const response = await fetch(`https://${domain}/api/pdf/extract`, {
