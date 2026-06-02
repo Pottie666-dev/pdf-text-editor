@@ -75,6 +75,13 @@ export default function EditScreen() {
     [zoomSV],
   );
 
+  const resetZoom = useCallback(() => {
+    setZoomLevel(1.0);
+    zoomSV.value = 1.0;
+    pinchStartZoom.value = 1.0;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  }, [zoomSV, pinchStartZoom]);
+
   const pinchGesture = Gesture.Pinch()
     .onBegin(() => {
       pinchStartZoom.value = zoomSV.value;
@@ -89,6 +96,14 @@ export default function EditScreen() {
       zoomSV.value = snapped;
       runOnJS(setZoomLevel)(snapped);
     });
+
+  const doubleTapGesture = Gesture.Tap()
+    .numberOfTaps(2)
+    .onEnd(() => {
+      runOnJS(resetZoom)();
+    });
+
+  const combinedGesture = Gesture.Simultaneous(pinchGesture, doubleTapGesture);
 
   const animatedContentStyle = useAnimatedStyle(() => ({
     transform: [{ scale: zoomSV.value }],
@@ -382,7 +397,7 @@ export default function EditScreen() {
         </View>
       </View>
 
-      <GestureDetector gesture={pinchGesture}>
+      <GestureDetector gesture={combinedGesture}>
         <ScrollView
           ref={scrollRef}
           contentContainerStyle={styles.scrollContent}
@@ -390,7 +405,7 @@ export default function EditScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <Text style={[styles.hint, { color: colors.mutedForeground }]}>
-            Pinch or use ± to zoom · tap text to edit
+            Pinch to zoom · double-tap to reset · tap text to edit
           </Text>
 
           <Animated.View style={[styles.pagesWrapper, animatedContentStyle]}>
