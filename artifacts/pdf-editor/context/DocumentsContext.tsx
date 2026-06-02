@@ -1,12 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import type { Document } from "@/types";
+import type { Document, PdfPage, TextItem } from "@/types";
 
 interface DocumentsContextValue {
   documents: Document[];
   loading: boolean;
-  addDocument: (name: string, text: string, pageCount: number) => Promise<Document>;
-  updateDocument: (id: string, text: string) => Promise<void>;
+  addDocument: (name: string, pages: PdfPage[], items: TextItem[]) => Promise<Document>;
+  updateDocument: (id: string, items: TextItem[]) => Promise<void>;
   renameDocument: (id: string, name: string) => Promise<void>;
   deleteDocument: (id: string) => Promise<void>;
   getDocument: (id: string) => Document | undefined;
@@ -14,7 +14,7 @@ interface DocumentsContextValue {
 
 const DocumentsContext = createContext<DocumentsContextValue | null>(null);
 
-const STORAGE_KEY = "@pdf_editor_documents_v1";
+const STORAGE_KEY = "@pdf_editor_documents_v2";
 
 export function DocumentsProvider({ children }: { children: React.ReactNode }) {
   const [documents, setDocuments] = useState<Document[]>([]);
@@ -37,12 +37,13 @@ export function DocumentsProvider({ children }: { children: React.ReactNode }) {
   };
 
   const addDocument = useCallback(
-    async (name: string, text: string, pageCount: number): Promise<Document> => {
+    async (name: string, pages: PdfPage[], items: TextItem[]): Promise<Document> => {
       const doc: Document = {
         id: Date.now().toString() + Math.random().toString(36).substring(2, 9),
         name,
-        text,
-        pageCount,
+        pageCount: pages.length,
+        pages,
+        items,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
@@ -55,9 +56,9 @@ export function DocumentsProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateDocument = useCallback(
-    async (id: string, text: string): Promise<void> => {
+    async (id: string, items: TextItem[]): Promise<void> => {
       const updated = documents.map((d) =>
-        d.id === id ? { ...d, text, updatedAt: new Date().toISOString() } : d,
+        d.id === id ? { ...d, items, updatedAt: new Date().toISOString() } : d,
       );
       setDocuments(updated);
       await persist(updated);

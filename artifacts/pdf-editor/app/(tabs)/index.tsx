@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DocumentCard } from "@/components/DocumentCard";
 import { useDocuments } from "@/context/DocumentsContext";
 import { useColors } from "@/hooks/useColors";
+import type { PdfPage, TextItem } from "@/types";
 
 export default function HomeScreen() {
   const colors = useColors();
@@ -44,7 +45,6 @@ export default function HomeScreen() {
 
       const formData = new FormData();
       if (Platform.OS === "web") {
-        // On web, asset.uri is a blob: URL — fetch the blob and wrap in a File
         const blob = await fetch(asset.uri).then((r) => r.blob());
         const file = new File([blob], asset.name, { type: "application/pdf" });
         formData.append("file", file);
@@ -57,24 +57,22 @@ export default function HomeScreen() {
       }
 
       const domain = process.env.EXPO_PUBLIC_DOMAIN;
-      const response = await fetch(`https://${domain}/api/pdf/extract`, {
+      const response = await fetch(`https://${domain}/api/pdf/analyze`, {
         method: "POST",
         body: formData,
       });
 
-      if (!response.ok) {
-        throw new Error("Server error");
-      }
+      if (!response.ok) throw new Error("Server error");
 
-      const data = (await response.json()) as { text: string; pageCount: number };
+      const data = (await response.json()) as { pages: PdfPage[]; items: TextItem[] };
       const docName = asset.name.replace(/\.pdf$/i, "");
-      const doc = await addDocument(docName, data.text, data.pageCount);
+      const doc = await addDocument(docName, data.pages, data.items);
 
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.push(`/edit/${doc.id}`);
     } catch {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert("Upload Failed", "Could not extract text from this PDF. Please try another file.");
+      Alert.alert("Upload Failed", "Could not process this PDF. Please try another file.");
     } finally {
       setUploading(false);
     }
@@ -135,7 +133,7 @@ export default function HomeScreen() {
                 No documents yet
               </Text>
               <Text style={[styles.emptyBody, { color: colors.mutedForeground }]}>
-                Upload a PDF to extract and edit its text
+                Upload a PDF to edit its text in place
               </Text>
             </View>
           }
@@ -147,7 +145,7 @@ export default function HomeScreen() {
           <View style={[styles.uploadingBadge, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <ActivityIndicator color={colors.primary} size="small" />
             <Text style={[styles.uploadingText, { color: colors.foreground }]}>
-              Extracting text…
+              Analysing PDF…
             </Text>
           </View>
         )}

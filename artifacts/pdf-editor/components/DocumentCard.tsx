@@ -24,7 +24,13 @@ function formatDate(iso: string): string {
 
 export function DocumentCard({ document, onPress, onDelete }: DocumentCardProps) {
   const colors = useColors();
-  const preview = document.text.trim().replace(/\s+/g, " ").slice(0, 110);
+  const preview = document.items
+    .slice(0, 30)
+    .map((i) => i.str)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 110);
 
   const handleDelete = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
