@@ -1,0 +1,1 @@
+- [Expo Workflow Restart Pattern](expo-workflow-restart.md) — use restartWorkflow() via code_execution with timeout:5, not restart_workflow tool with long timeout; Metro lazy-binds web port.
