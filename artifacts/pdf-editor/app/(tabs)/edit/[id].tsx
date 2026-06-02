@@ -17,11 +17,25 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useDocuments } from "@/context/DocumentsContext";
 import { useColors } from "@/hooks/useColors";
 import type { TextItem } from "@/types";
+
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 3.0;
+
+function clampZoom(z: number) {
+  "worklet";
+  return Math.min(Math.max(z, MIN_ZOOM), MAX_ZOOM);
+}
 
 export default function EditScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -46,7 +60,42 @@ export default function EditScreen() {
   const scrollRef = useRef<ScrollView>(null);
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const pageRenderWidth = screenWidth - 24;
+
+  const [zoomLevel, setZoomLevel] = useState(1.0);
+  const zoomSV = useSharedValue(1.0);
+  const pinchStartZoom = useSharedValue(1.0);
+
+  const setZoom = useCallback(
+    (z: number) => {
+      const clamped = clampZoom(z);
+      const snapped = Math.round(clamped * 4) / 4;
+      setZoomLevel(snapped);
+      zoomSV.value = snapped;
+    },
+    [zoomSV],
+  );
+
+  const pinchGesture = Gesture.Pinch()
+    .onBegin(() => {
+      pinchStartZoom.value = zoomSV.value;
+    })
+    .onUpdate((e) => {
+      const next = clampZoom(pinchStartZoom.value * e.scale);
+      zoomSV.value = next;
+      runOnJS(setZoomLevel)(next);
+    })
+    .onEnd(() => {
+      const snapped = Math.round(zoomSV.value * 4) / 4;
+      zoomSV.value = snapped;
+      runOnJS(setZoomLevel)(snapped);
+    });
+
+  const animatedContentStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: zoomSV.value }],
+    transformOrigin: "top center",
+  }));
+
+  const basePageWidth = screenWidth - 24;
 
   const pageOffsets = useMemo(() => {
     if (!document?.pages) return [] as number[];
@@ -54,11 +103,11 @@ export default function EditScreen() {
     let acc = 0;
     for (const page of document.pages) {
       offsets.push(acc);
-      const scale = pageRenderWidth / page.width;
-      acc += page.height * scale + 24 + 20;
+      const scale = basePageWidth / page.width;
+      acc += page.height * scale * zoomLevel + 24 + 20;
     }
     return offsets;
-  }, [document?.pages, pageRenderWidth]);
+  }, [document?.pages, basePageWidth, zoomLevel]);
 
   const allText = currentItems.map((i) => i.str.trim()).filter(Boolean).join(" ");
   const wordCount = allText ? allText.split(/\s+/).length : 0;
@@ -82,14 +131,14 @@ export default function EditScreen() {
 
       if (pageOffsets[pageIdx] !== undefined && document?.pages[pageIdx]) {
         const page = document.pages[pageIdx];
-        const scale = pageRenderWidth / page.width;
+        const scale = (basePageWidth / page.width) * zoomLevel;
         const itemH = item.height > 0 ? item.height : item.fontSize;
         const itemScreenY = (page.height - item.y - itemH) * scale;
         const absY = pageOffsets[pageIdx] + 24 + itemScreenY;
         scrollRef.current?.scrollTo({ y: Math.max(0, absY - 130), animated: true });
       }
     },
-    [editingId, commitPendingEdit, pageOffsets, document?.pages, pageRenderWidth],
+    [editingId, commitPendingEdit, pageOffsets, document?.pages, basePageWidth, zoomLevel],
   );
 
   const handleItemBlur = useCallback(() => {
@@ -273,6 +322,36 @@ export default function EditScreen() {
         </View>
 
         <View style={styles.headerRight}>
+          <View style={[styles.zoomControl, { borderColor: colors.border }]}>
+            <TouchableOpacity
+              onPress={() => setZoom(zoomLevel - 0.25)}
+              style={styles.zoomBtn}
+              disabled={zoomLevel <= MIN_ZOOM}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 4 }}
+            >
+              <Feather
+                name="minus"
+                size={14}
+                color={zoomLevel <= MIN_ZOOM ? colors.mutedForeground : colors.foreground}
+              />
+            </TouchableOpacity>
+            <Text style={[styles.zoomLabel, { color: colors.foreground }]}>
+              {Math.round(zoomLevel * 100)}%
+            </Text>
+            <TouchableOpacity
+              onPress={() => setZoom(zoomLevel + 0.25)}
+              style={styles.zoomBtn}
+              disabled={zoomLevel >= MAX_ZOOM}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
+            >
+              <Feather
+                name="plus"
+                size={14}
+                color={zoomLevel >= MAX_ZOOM ? colors.mutedForeground : colors.foreground}
+              />
+            </TouchableOpacity>
+          </View>
+
           {hasChanges && (
             <TouchableOpacity
               onPress={handleSave}
@@ -303,98 +382,102 @@ export default function EditScreen() {
         </View>
       </View>
 
-      <ScrollView
-        ref={scrollRef}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={[styles.hint, { color: colors.mutedForeground }]}>
-          Tap any text block to edit it in place
-        </Text>
+      <GestureDetector gesture={pinchGesture}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Text style={[styles.hint, { color: colors.mutedForeground }]}>
+            Pinch or use ± to zoom · tap text to edit
+          </Text>
 
-        {document.pages.map((page, pageIdx) => {
-          const scale = pageRenderWidth / page.width;
-          const pageHeightPx = page.height * scale;
-          const pageItems = currentItems.filter((it) => it.pageIndex === pageIdx);
+          <Animated.View style={[styles.pagesWrapper, animatedContentStyle]}>
+            {document.pages.map((page, pageIdx) => {
+              const scale = basePageWidth / page.width;
+              const pageHeightPx = page.height * scale;
+              const pageItems = currentItems.filter((it) => it.pageIndex === pageIdx);
 
-          return (
-            <View key={pageIdx} style={styles.pageOuter}>
-              <Text style={[styles.pageLabel, { color: colors.mutedForeground }]}>
-                Page {pageIdx + 1} / {document.pages.length}
-              </Text>
+              return (
+                <View key={pageIdx} style={styles.pageOuter}>
+                  <Text style={[styles.pageLabel, { color: colors.mutedForeground }]}>
+                    Page {pageIdx + 1} / {document.pages.length}
+                  </Text>
 
-              <View
-                style={[
-                  styles.pageCanvas,
-                  {
-                    width: pageRenderWidth,
-                    height: pageHeightPx,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                {pageItems.map((item) => {
-                  const itemH = item.height > 0 ? item.height : item.fontSize;
-                  const sx = item.x * scale;
-                  const sy = (page.height - item.y - itemH) * scale;
-                  const sf = Math.max(item.fontSize * scale, 7);
-                  const sw = Math.max(
-                    item.width > 0 ? item.width * scale : sf * item.str.length * 0.58,
-                    12,
-                  );
-                  const isEditing = editingId === item.id;
+                  <View
+                    style={[
+                      styles.pageCanvas,
+                      {
+                        width: basePageWidth,
+                        height: pageHeightPx,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    {pageItems.map((item) => {
+                      const itemH = item.height > 0 ? item.height : item.fontSize;
+                      const sx = item.x * scale;
+                      const sy = (page.height - item.y - itemH) * scale;
+                      const sf = Math.max(item.fontSize * scale, 7);
+                      const sw = Math.max(
+                        item.width > 0 ? item.width * scale : sf * item.str.length * 0.58,
+                        12,
+                      );
+                      const isEditing = editingId === item.id;
 
-                  if (isEditing) {
-                    return (
-                      <TextInput
-                        key={item.id}
-                        style={[
-                          styles.itemInput,
-                          {
-                            left: sx,
-                            top: sy,
-                            fontSize: sf,
-                            minWidth: sw,
-                            color: colors.primary,
-                            backgroundColor: "rgba(79,70,229,0.09)",
-                            borderColor: colors.primary,
-                          },
-                        ]}
-                        value={editDraft}
-                        onChangeText={setEditDraft}
-                        onBlur={handleItemBlur}
-                        autoFocus
-                        selectTextOnFocus
-                        multiline={false}
-                      />
-                    );
-                  }
+                      if (isEditing) {
+                        return (
+                          <TextInput
+                            key={item.id}
+                            style={[
+                              styles.itemInput,
+                              {
+                                left: sx,
+                                top: sy,
+                                fontSize: sf,
+                                minWidth: sw,
+                                color: colors.primary,
+                                backgroundColor: "rgba(79,70,229,0.09)",
+                                borderColor: colors.primary,
+                              },
+                            ]}
+                            value={editDraft}
+                            onChangeText={setEditDraft}
+                            onBlur={handleItemBlur}
+                            autoFocus
+                            selectTextOnFocus
+                            multiline={false}
+                          />
+                        );
+                      }
 
-                  return (
-                    <TouchableOpacity
-                      key={item.id}
-                      style={[styles.itemBtn, { left: sx, top: sy }]}
-                      onPress={() => handleItemPress(item, pageIdx)}
-                      activeOpacity={0.55}
-                      hitSlop={{ top: 3, bottom: 3, left: 2, right: 2 }}
-                    >
-                      <Text
-                        style={[
-                          styles.itemText,
-                          { fontSize: sf, lineHeight: sf * 1.15 },
-                        ]}
-                      >
-                        {item.str}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-          );
-        })}
-      </ScrollView>
+                      return (
+                        <TouchableOpacity
+                          key={item.id}
+                          style={[styles.itemBtn, { left: sx, top: sy }]}
+                          onPress={() => handleItemPress(item, pageIdx)}
+                          activeOpacity={0.55}
+                          hitSlop={{ top: 3, bottom: 3, left: 2, right: 2 }}
+                        >
+                          <Text
+                            style={[
+                              styles.itemText,
+                              { fontSize: sf, lineHeight: sf * 1.15 },
+                            ]}
+                          >
+                            {item.str}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              );
+            })}
+          </Animated.View>
+        </ScrollView>
+      </GestureDetector>
     </KeyboardAvoidingView>
   );
 }
@@ -452,6 +535,24 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 2,
   },
+  zoomControl: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 8,
+    overflow: "hidden",
+    marginRight: 4,
+  },
+  zoomBtn: {
+    paddingHorizontal: 7,
+    paddingVertical: 6,
+  },
+  zoomLabel: {
+    fontSize: 12,
+    fontFamily: "Inter_500Medium",
+    minWidth: 38,
+    textAlign: "center",
+  },
   saveBtn: {
     width: 30,
     height: 30,
@@ -469,6 +570,10 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     marginBottom: 14,
     opacity: 0.7,
+  },
+  pagesWrapper: {
+    alignItems: "center",
+    width: "100%",
   },
   pageOuter: {
     alignItems: "center",
